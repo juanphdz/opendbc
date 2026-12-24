@@ -128,10 +128,10 @@ class TestToyotaSafetyBase(common.CarSafetyTest, common.LongitudinalAccelSafetyT
 
 class TestToyotaSafetyTorque(TestToyotaSafetyBase, common.MotorTorqueSteeringSafetyTest, common.SteerRequestCutSafetyTest):
 
-  MAX_RATE_UP = 15
-  MAX_RATE_DOWN = 25
+  MAX_RATE_UP = 18
+  MAX_RATE_DOWN = 35
   MAX_TORQUE_LOOKUP = [0], [1500]
-  MAX_RT_DELTA = 450
+  MAX_RT_DELTA = 540
   MAX_TORQUE_ERROR = 350
   TORQUE_MEAS_TOLERANCE = 1  # toyota safety adds one to be conservative for rounding
 

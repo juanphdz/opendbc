@@ -129,9 +129,9 @@ class TestToyotaMadsSafety(TestToyotaSafetyTorque):
     self.assertTrue(self.safety.get_controls_allowed_lateral())
     self.assertFalse(self.safety.get_controls_allowed())
 
-    # Rate limit up (15) must still be enforced under MADS
-    self.assertFalse(self._tx(self._torque_cmd_msg(16)))
-    self.assertTrue(self._tx(self._torque_cmd_msg(15)))
+    # Rate limit up (18) must still be enforced under MADS
+    self.assertFalse(self._tx(self._torque_cmd_msg(19)))
+    self.assertTrue(self._tx(self._torque_cmd_msg(18)))
     # Global max torque (1500) must still be enforced under MADS
     self.safety.set_torque_meas(1500, 1500)
     self.safety.set_desired_torque_last(1500)
