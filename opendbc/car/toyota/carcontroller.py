@@ -242,9 +242,13 @@ class CarController(CarControllerBase):
         # Along with rate limiting positive jerk above, this greatly improves gas response time
         # Consider the net acceleration request that the PCM should be applying (pitch included)
         net_acceleration_request_min = min(actuators.accel + accel_due_to_pitch, net_acceleration_request)
-        if net_acceleration_request_min < 0.1 or stopping or not CC.longActive:
+        # Tighter brake release below ~10 mph for snappy stop-and-go launches;
+        # stock 0.2/0.3 at cruising speeds to avoid PCM brake-permit chatter near max speed
+        permit_on = 0.1 if CS.out.vEgo < 4.5 else 0.2
+        permit_off = 0.15 if CS.out.vEgo < 4.5 else 0.3
+        if net_acceleration_request_min < permit_on or stopping or not CC.longActive:
           self.permit_braking = True
-        elif net_acceleration_request_min > 0.15:
+        elif net_acceleration_request_min > permit_off:
           self.permit_braking = False
 
         pcm_accel_cmd = float(np.clip(pcm_accel_cmd, self.params.ACCEL_MIN, self.params.ACCEL_MAX))
