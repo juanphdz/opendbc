@@ -2,6 +2,7 @@
 import unittest
 
 from opendbc.car import structs
+from opendbc.car.toyota.carcontroller import get_long_tune
 from opendbc.car.toyota.interface import CarInterface
 from opendbc.car.toyota.values import CAR, CarControllerParams, ToyotaFlags, ToyotaSafetyFlags
 
@@ -31,6 +32,8 @@ class TestPriusSmartDSU(unittest.TestCase):
     self.assertAlmostEqual(CP.stopAccel, -1.2)
     self.assertAlmostEqual(CP.longitudinalActuatorDelay, 0.05)
     self.assertAlmostEqual(CarControllerParams(CP).ACCEL_MAX, 2.0)
+    long_pid = get_long_tune(CP, CarControllerParams(CP))
+    self.assertEqual(long_pid._k_i, ([2., 5.], [0.5, 0.25]))
 
 
 if __name__ == "__main__":
