@@ -249,8 +249,20 @@ uint32_t microsecond_timer_get(void);
 
 void safety_tick(void);
 void safety_heartbeat(bool engaged);
+void safety_heartbeat_mads(bool engaged_mads);
 void safety_heartbeat_check(void);
 void safety_alternative_experience(int alt_exp);
+
+#define ALT_EXP_ENABLE_MADS 64U
+#define ALT_EXP_MADS_DISENGAGE_LATERAL_ON_BRAKE 128U
+#define ALT_EXP_MADS_PAUSE_LATERAL_ON_BRAKE 256U
+
+#define MADS_DISENGAGE_NONE 0U
+#define MADS_DISENGAGE_ACC_MAIN_OFF 1U
+#define MADS_DISENGAGE_BRAKE 2U
+#define MADS_DISENGAGE_STEERING 4U
+#define MADS_DISENGAGE_HEARTBEAT_MISMATCH 8U
+#define MADS_DISENGAGE_RX_INVALID 16U
 
 typedef enum {
   CHRYSLER_RAM_DT,
@@ -309,6 +321,18 @@ typedef struct {
   bool heartbeat_engaged;             // openpilot enabled, passed in heartbeat USB command
   uint32_t heartbeat_engaged_mismatches;  // count of mismatches between heartbeat_engaged and controls_allowed
 
+  // MADS (Toyota-focused independent lateral control) state
+  bool controls_allowed_lateral;
+  bool mads_controls_requested_lateral;
+  bool mads_acc_main_prev;
+  bool mads_op_allowed_prev;
+  bool mads_brake_prev;
+  bool mads_steering_disengage_prev;
+  uint8_t mads_disengage_active_reason;
+  uint8_t mads_disengage_pending_reasons;
+  bool heartbeat_engaged_mads;
+  uint32_t heartbeat_engaged_mads_mismatches;
+
   // for safety modes with angle steering control
   uint32_t rt_angle_msgs;
   uint32_t ts_angle_check_last;
@@ -349,6 +373,9 @@ typedef struct {
   const safety_hooks *current_hooks;
   safety_config current_safety_config;
   int alternative_experience;
+  bool mads_enabled;
+  bool mads_disengage_lateral_on_brake;
+  bool mads_pause_lateral_on_brake;
 
   ChryslerPlatform chrysler_platform;
 

@@ -74,6 +74,10 @@ class ToyotaFlags(IntFlag):
   # these cars can utilize 2.0 m/s^2
   RAISED_ACCEL_LIMIT = 1024
   SECOC = 2048
+  # SmartDSU intercepts ACC_CONTROL from DSU on TSS-P cars so openpilot can control longitudinal
+  SMART_DSU = 4096
+  # Prevent sticky CRUISE_STATE==7 standstill lockout on TSS-P stop-timer cars with SmartDSU
+  STOP_AND_GO_HACK = 8192
 
   # deprecated flags
   # these cars are speculated to allow stop and go when the DSU is unplugged

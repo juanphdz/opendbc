@@ -77,6 +77,7 @@ bool safety_redundancy_fault = false;
 
 static void generic_rx_checks(void);
 static void stock_ecu_check(bool stock_ecu_detected);
+static void mads_exit_controls(const uint8_t reason);
 
 static bool safety_states_equal(void) {
   const uint8_t *a = (const uint8_t *)&safety_a;
@@ -182,6 +183,7 @@ static bool rx_msg_safety_check(const CANPacket_t *msg,
   bool valid = is_msg_valid(index);
   if (!valid) {
     exit_controls();
+    mads_exit_controls(MADS_DISENGAGE_RX_INVALID);
   }
   return valid;
 }
@@ -284,6 +286,7 @@ static void tick_copy(void) {
     if (status->lagging || !is_msg_valid(i)) {
       rx_checks_invalid = true;
       exit_controls();
+      mads_exit_controls(MADS_DISENGAGE_RX_INVALID);
     }
   }
 
@@ -300,6 +303,16 @@ static void heartbeat_check_copy(void) {
   } else {
     safety.heartbeat_engaged_mismatches = 0U;
   }
+
+  // exit MADS lateral controls allowed if unused by openpilot for a few seconds
+  if (safety.controls_allowed_lateral && !safety.heartbeat_engaged_mads) {
+    safety.heartbeat_engaged_mads_mismatches += 1U;
+    if (safety.heartbeat_engaged_mads_mismatches >= 3U) {
+      mads_exit_controls(MADS_DISENGAGE_HEARTBEAT_MISMATCH);
+    }
+  } else {
+    safety.heartbeat_engaged_mads_mismatches = 0U;
+  }
 }
 
 static void relay_malfunction_set(void) {
@@ -314,12 +327,88 @@ static void disengage_on_press(bool pressed, bool *pressed_prev, bool while_held
   *pressed_prev = pressed;
 }
 
+static void mads_exit_controls(const uint8_t reason) {
+  if (!safety_setup.mads_enabled) {
+    return;
+  }
+  safety.mads_disengage_pending_reasons |= reason;
+  if (safety.controls_allowed_lateral) {
+    safety.mads_disengage_active_reason = reason;
+    safety.mads_controls_requested_lateral = false;
+    safety.controls_allowed_lateral = false;
+  }
+}
+
+static void mads_update_state(void) {
+  if (!safety_setup.mads_enabled) {
+    safety.controls_allowed_lateral = false;
+    safety.mads_controls_requested_lateral = false;
+    return;
+  }
+
+  const bool acc_main_rising = safety.acc_main_on && !safety.mads_acc_main_prev;
+  const bool acc_main_falling = !safety.acc_main_on && safety.mads_acc_main_prev;
+  const bool op_allowed_rising = safety.controls_allowed && !safety.mads_op_allowed_prev;
+  const bool brake_rising = safety.brake_pressed && !safety.mads_brake_prev;
+  const bool brake_falling = !safety.brake_pressed && safety.mads_brake_prev;
+  const bool steer_disengage_rising = safety.steering_disengage && !safety.mads_steering_disengage_prev;
+
+  safety.mads_acc_main_prev = safety.acc_main_on;
+  safety.mads_op_allowed_prev = safety.controls_allowed;
+  safety.mads_brake_prev = safety.brake_pressed;
+  safety.mads_steering_disengage_prev = safety.steering_disengage;
+
+  bool allowed = true;
+
+  if (acc_main_rising || op_allowed_rising) {
+    safety.mads_controls_requested_lateral = true;
+  }
+
+  if (acc_main_falling) {
+    mads_exit_controls(MADS_DISENGAGE_ACC_MAIN_OFF);
+    allowed = false;
+  }
+
+  if (steer_disengage_rising) {
+    mads_exit_controls(MADS_DISENGAGE_STEERING);
+    allowed = false;
+  }
+
+  if (safety_setup.mads_disengage_lateral_on_brake && (brake_rising || (safety.brake_pressed && safety.vehicle_moving))) {
+    mads_exit_controls(MADS_DISENGAGE_BRAKE);
+    allowed = false;
+  }
+
+  if (allowed && safety_setup.mads_pause_lateral_on_brake) {
+    if (brake_rising) {
+      mads_exit_controls(MADS_DISENGAGE_BRAKE);
+      allowed = false;
+    } else if (brake_falling &&
+               (safety.mads_disengage_active_reason == MADS_DISENGAGE_BRAKE) &&
+               (safety.mads_disengage_pending_reasons == MADS_DISENGAGE_BRAKE)) {
+      safety.mads_controls_requested_lateral = true;
+    } else if (safety.brake_pressed) {
+      allowed = false;
+    } else {
+    }
+  }
+
+  if (allowed && safety.mads_controls_requested_lateral && !safety.controls_allowed_lateral) {
+    safety.mads_controls_requested_lateral = false;
+    safety.controls_allowed_lateral = true;
+    safety.heartbeat_engaged_mads_mismatches = 0U;
+    safety.mads_disengage_active_reason = MADS_DISENGAGE_NONE;
+    safety.mads_disengage_pending_reasons = MADS_DISENGAGE_NONE;
+  }
+}
+
 static void generic_rx_checks(void) {
   safety.gas_pressed_prev = safety.gas_pressed;
   // brake and regen also exit controls while held and moving
   disengage_on_press(safety.brake_pressed, &safety.brake_pressed_prev, safety.vehicle_moving);
   disengage_on_press(safety.regen_braking, &safety.regen_braking_prev, safety.vehicle_moving);
   disengage_on_press(safety.steering_disengage, &safety.steering_disengage_prev, false);
+  mads_update_state();
 }
 
 static void stock_ecu_check(bool stock_ecu_detected) {
@@ -372,6 +461,8 @@ static int set_hooks_copy(uint16_t mode, uint16_t param) {
   safety = (SafetyState){
     .heartbeat_engaged = safety.heartbeat_engaged,
     .heartbeat_engaged_mismatches = safety.heartbeat_engaged_mismatches,
+    .heartbeat_engaged_mads = safety.heartbeat_engaged_mads,
+    .heartbeat_engaged_mads_mismatches = safety.heartbeat_engaged_mads_mismatches,
   };
 
   safety_config cfg = {0};
@@ -442,9 +533,28 @@ void safety_heartbeat(bool engaged) {
   safety_b.state.heartbeat_engaged = engaged;
 }
 
+void safety_heartbeat_mads(bool engaged_mads) {
+  safety_a.state.heartbeat_engaged_mads = engaged_mads;
+  safety_b.state.heartbeat_engaged_mads = engaged_mads;
+}
+
+static void set_alternative_experience_copy(int alt_exp) {
+  const uint32_t u_alt_exp = (uint32_t)alt_exp;
+  safety_setup.alternative_experience = alt_exp;
+  safety_setup.mads_enabled = (u_alt_exp & ALT_EXP_ENABLE_MADS) != 0U;
+  safety_setup.mads_disengage_lateral_on_brake = (u_alt_exp & ALT_EXP_MADS_DISENGAGE_LATERAL_ON_BRAKE) != 0U;
+  safety_setup.mads_pause_lateral_on_brake = (u_alt_exp & ALT_EXP_MADS_PAUSE_LATERAL_ON_BRAKE) != 0U;
+  safety.controls_allowed_lateral = false;
+  safety.mads_controls_requested_lateral = false;
+  safety.mads_disengage_active_reason = MADS_DISENGAGE_NONE;
+  safety.mads_disengage_pending_reasons = MADS_DISENGAGE_NONE;
+}
+
 void safety_alternative_experience(int alt_exp) {
-  safety_a.setup.alternative_experience = alt_exp;
-  safety_b.setup.alternative_experience = alt_exp;
+  current_copy = &safety_b;
+  set_alternative_experience_copy(alt_exp);
+  current_copy = &safety_a;
+  set_alternative_experience_copy(alt_exp);
 }
 
 void safety_heartbeat_check(void) {
@@ -537,6 +647,7 @@ static void speed_mismatch_check(const float speed_2) {
   const int speed_delta = ROUND(speed_2 * VEHICLE_SPEED_FACTOR) - safety.vehicle_speed.values[0];
   if (safety_max_limit_check(speed_delta, MAX_SPEED_DELTA, -MAX_SPEED_DELTA)) {
     exit_controls();
+    mads_exit_controls(MADS_DISENGAGE_RX_INVALID);
   }
 }
 

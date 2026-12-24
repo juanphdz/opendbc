@@ -97,12 +97,20 @@ class CarInterface(CarInterfaceBase):
       if alpha_long:
         ret.flags |= ToyotaFlags.DISABLE_RADAR.value
 
+    # Detect SmartDSU (0x2FF) which intercepts ACC_CONTROL from the DSU on TSS-P cars
+    if 0x2FF in fingerprint[0]:
+      ret.flags |= ToyotaFlags.SMART_DSU.value
+      if candidate == CAR.TOYOTA_PRIUS:
+        ret.flags |= ToyotaFlags.STOP_AND_GO_HACK.value
+
     # openpilot longitudinal enabled by default:
     #  - TSS2 cars with camera sending ACC_CONTROL where we can block it
+    #  - TSS-P cars with SmartDSU installed (0x2FF)
     # openpilot longitudinal behind alpha long toggle:
     #  - TSS2 radar ACC cars (disables radar)
 
     ret.openpilotLongitudinalControl = ((bool(ret.flags & ToyotaFlags.TSS2) and not (ret.flags & ToyotaFlags.RADAR_ACC)) or
+                                        bool(ret.flags & ToyotaFlags.SMART_DSU.value) or
                                         bool(ret.flags & ToyotaFlags.DISABLE_RADAR.value))
 
     ret.autoResumeSng = ret.openpilotLongitudinalControl
@@ -112,10 +120,13 @@ class CarInterface(CarInterfaceBase):
 
     # min speed to enable ACC. if car can do stop and go, then set enabling speed
     # to a negative value, so it won't matter.
-    ret.minEnableSpeed = -1. if stop_and_go else MIN_ACC_SPEED
+    ret.minEnableSpeed = -1. if (stop_and_go or (ret.flags & ToyotaFlags.SMART_DSU.value)) else MIN_ACC_SPEED
 
-    if ret.flags & ToyotaFlags.TSS2:
+    if (ret.flags & ToyotaFlags.TSS2) or candidate == CAR.TOYOTA_PRIUS:
       ret.flags |= ToyotaFlags.RAISED_ACCEL_LIMIT.value
+
+      if candidate == CAR.TOYOTA_PRIUS:
+        ret.stopAccel = -1.2
 
       # Hybrids have much quicker longitudinal actuator response
       if ret.flags & ToyotaFlags.HYBRID.value:
