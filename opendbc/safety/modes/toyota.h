@@ -182,10 +182,10 @@ static bool toyota_torque_over_limit(const struct sample_t *sample, const int li
 static bool toyota_tx_hook(const CANPacket_t *msg) {
   const TorqueSteeringLimits TOYOTA_TORQUE_STEERING_LIMITS = {
     .max_torque = 1500,
-    .max_rate_up = 18,          // ~0.83s ramp up for Prius turn-in
-    .max_rate_down = 35,        // faster turn unwind (well below Prius ~50 limit)
+    .max_rate_up = 20,          // 0.75s ramp up for Prius turn-in
+    .max_rate_down = 40,        // faster turn unwind (well below Prius ~50 limit)
     .max_torque_error = 350,    // max torque cmd in excess of motor torque
-    .max_rt_delta = 540,        // 18 * 25 * 1.2 (20% buffer over 250ms RT interval)
+    .max_rt_delta = 600,        // 20 * 25 * 1.2 (20% buffer over 250ms RT interval)
     .type = TorqueMotorLimited,
 
     // the EPS faults when the steering angle rate is above a certain threshold for too long. to prevent this,
